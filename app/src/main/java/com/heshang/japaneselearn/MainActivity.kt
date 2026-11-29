@@ -25,10 +25,12 @@ class MainActivity : AppCompatActivity() {
     private var score = 0
     private var questionNumber = 1
     private val lessonSize = 10
+    private var totalXp = 0
 
     private lateinit var kanaText: TextView
     private lateinit var scoreText: TextView
     private lateinit var progressText: TextView
+    private lateinit var xpText: TextView
     private lateinit var buttons: List<Button>
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,12 +40,18 @@ class MainActivity : AppCompatActivity() {
         kanaText = findViewById(R.id.kanaText)
         scoreText = findViewById(R.id.scoreText)
         progressText = findViewById(R.id.progressText)
+        xpText = findViewById(R.id.xpText)
         buttons = listOf(
             findViewById(R.id.opt1),
             findViewById(R.id.opt2),
             findViewById(R.id.opt3),
             findViewById(R.id.opt4)
         )
+
+        // 从小仓库读出之前存的总经验（第一次玩没有存过，就是 0）
+        val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
+        totalXp = prefs.getInt("total_xp", 0)
+        xpText.text = "总经验 $totalXp"
 
         for (button in buttons) {
             button.setOnClickListener {
@@ -78,9 +86,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (questionNumber >= lessonSize) {
+            // 本节结束：把本节经验加到总经验里，并存回小仓库
+            totalXp = totalXp + score
+            val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
+            prefs.edit().putInt("total_xp", totalXp).apply()
+            xpText.text = "总经验 $totalXp"
             Toast.makeText(
                 this,
-                "本节完成！答对 $score / $lessonSize 题，经验 +$score",
+                "本节完成！答对 $score / $lessonSize 题，总经验 $totalXp",
                 Toast.LENGTH_LONG
             ).show()
             score = 0
