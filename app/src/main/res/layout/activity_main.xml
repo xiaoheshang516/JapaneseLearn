@@ -23,6 +23,13 @@
             android:text="总经验 0"
             android:textSize="18sp" />
 
+        <Button
+            android:id="@+id/reviewButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="错题复习（暂无错题）" />
+
         <LinearLayout
             android:id="@+id/levelContainer"
             android:layout_width="match_parent"

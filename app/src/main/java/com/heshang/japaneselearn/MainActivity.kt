@@ -16,6 +16,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var xpText: TextView
     private lateinit var levelContainer: LinearLayout
+    private lateinit var reviewButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,6 +24,7 @@ class MainActivity : AppCompatActivity() {
 
         xpText = findViewById(R.id.xpText)
         levelContainer = findViewById(R.id.levelContainer)
+        reviewButton = findViewById(R.id.reviewButton)
     }
 
     override fun onResume() {
@@ -31,6 +33,20 @@ class MainActivity : AppCompatActivity() {
         val totalXp = prefs.getInt("total_xp", 0)
         val unlocked = prefs.getInt("unlocked_level", 0)
         xpText.text = "总经验 $totalXp"
+        val wrongSaved = prefs.getString("wrong_kana", "") ?: ""
+        val wrongCount = if (wrongSaved.isEmpty()) 0 else wrongSaved.split(",").size
+        if (wrongCount > 0) {
+            reviewButton.text = "错题复习（共 $wrongCount 个）"
+            reviewButton.isEnabled = true
+            reviewButton.setOnClickListener {
+                val intent = Intent(this, QuizActivity::class.java)
+                intent.putExtra("level", -1)
+                startActivity(intent)
+            }
+        } else {
+            reviewButton.text = "错题复习（暂无错题）"
+            reviewButton.isEnabled = false
+        }
 
         levelContainer.removeAllViews()
         for (i in levelNames.indices) {

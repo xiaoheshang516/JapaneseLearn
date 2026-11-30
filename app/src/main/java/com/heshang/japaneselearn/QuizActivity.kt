@@ -38,6 +38,7 @@ class QuizActivity : AppCompatActivity() {
     private lateinit var quizKana: List<Pair<String, String>>
 
     private var correctRomaji = ""
+    private var currentKana = ""
     private var score = 0
     private var hearts = 5
     private var questionNumber = 1
@@ -56,7 +57,15 @@ class QuizActivity : AppCompatActivity() {
         setContentView(R.layout.activity_quiz)
 
         level = intent.getIntExtra("level", 0)
-        quizKana = if (level < levels.size) levels[level] else allKana
+        quizKana = if (level == -1) {
+            val wrong = loadWrong()
+            val list = allKana.filter { it.first in wrong }
+            if (list.isEmpty()) allKana else list
+        } else if (level < levels.size) {
+            levels[level]
+        } else {
+            allKana
+        }
 
         kanaText = findViewById(R.id.kanaText)
         scoreText = findViewById(R.id.scoreText)
@@ -86,6 +95,7 @@ class QuizActivity : AppCompatActivity() {
 
     private fun nextQuestion() {
         val question = quizKana.random()
+        currentKana = question.first
         correctRomaji = question.second
         kanaText.text = question.first
 
@@ -103,11 +113,30 @@ class QuizActivity : AppCompatActivity() {
         heartsText.text = "❤️".repeat(hearts)
     }
 
+    private fun loadWrong(): MutableSet<String> {
+        val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
+        val saved = prefs.getString("wrong_kana", "") ?: ""
+        return if (saved.isEmpty()) mutableSetOf() else saved.split(",").toMutableSet()
+    }
+
+    private fun saveWrong(wrong: MutableSet<String>) {
+        val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
+        prefs.edit().putString("wrong_kana", wrong.joinToString(",")).apply()
+    }
+
     private fun checkAnswer(chosen: String) {
         if (chosen == correctRomaji) {
             score = score + 1
+            if (level == -1) {
+                val wrong = loadWrong()
+                wrong.remove(currentKana)
+                saveWrong(wrong)
+            }
             Toast.makeText(this, "答对了！", Toast.LENGTH_SHORT).show()
         } else {
+            val wrong = loadWrong()
+            wrong.add(currentKana)
+            saveWrong(wrong)
             hearts = hearts - 1
             updateHearts()
             if (hearts <= 0) {
