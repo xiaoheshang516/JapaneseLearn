@@ -39,6 +39,7 @@ class QuizActivity : AppCompatActivity() {
 
     private var correctRomaji = ""
     private var score = 0
+    private var hearts = 5
     private var questionNumber = 1
     private val lessonSize = 10
     private var totalXp = 0
@@ -47,6 +48,7 @@ class QuizActivity : AppCompatActivity() {
     private lateinit var scoreText: TextView
     private lateinit var progressText: TextView
     private lateinit var xpText: TextView
+    private lateinit var heartsText: TextView
     private lateinit var buttons: List<Button>
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,6 +62,8 @@ class QuizActivity : AppCompatActivity() {
         scoreText = findViewById(R.id.scoreText)
         progressText = findViewById(R.id.progressText)
         xpText = findViewById(R.id.xpText)
+        heartsText = findViewById(R.id.heartsText)
+        updateHearts()
         buttons = listOf(
             findViewById(R.id.opt1),
             findViewById(R.id.opt2),
@@ -95,12 +99,29 @@ class QuizActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateHearts() {
+        heartsText.text = "❤️".repeat(hearts)
+    }
+
     private fun checkAnswer(chosen: String) {
         if (chosen == correctRomaji) {
             score = score + 1
             Toast.makeText(this, "答对了！", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(this, "错了，正确答案是 $correctRomaji", Toast.LENGTH_SHORT).show()
+            hearts = hearts - 1
+            updateHearts()
+            if (hearts <= 0) {
+                Toast.makeText(this, "红心用完了！本节重来", Toast.LENGTH_LONG).show()
+                score = 0
+                questionNumber = 1
+                hearts = 5
+                updateHearts()
+                scoreText.text = "答对 $score 题"
+                progressText.text = "第 $questionNumber / $lessonSize 题"
+                nextQuestion()
+                return
+            }
+            Toast.makeText(this, "错了，正确答案是 $correctRomaji，还剩 $hearts 颗红心", Toast.LENGTH_SHORT).show()
         }
 
         if (questionNumber >= lessonSize) {
@@ -123,6 +144,8 @@ class QuizActivity : AppCompatActivity() {
             ).show()
             score = 0
             questionNumber = 1
+            hearts = 5
+            updateHearts()
         } else {
             questionNumber = questionNumber + 1
         }
