@@ -25,6 +25,7 @@
         <activity android:name=".QuizActivity" />
         <activity android:name=".RecordActivity" />
         <activity android:name=".VocabActivity" />
+        <activity android:name=".BooksActivity" android:exported="false" />
     </application>
 
 </manifest>

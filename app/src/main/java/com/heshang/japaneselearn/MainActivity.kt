@@ -22,6 +22,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var reviewButton: Button
     private lateinit var recordButton: Button
     private lateinit var vocabButton: Button
+    private lateinit var booksButton: Button
     private lateinit var voiceSettingsButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +40,11 @@ class MainActivity : AppCompatActivity() {
         vocabButton = findViewById(R.id.vocabButton)
         vocabButton.setOnClickListener {
             val intent = Intent(this, VocabActivity::class.java)
+            startActivity(intent)
+        }
+        booksButton = findViewById(R.id.booksButton)
+        booksButton.setOnClickListener {
+            val intent = Intent(this, BooksActivity::class.java)
             startActivity(intent)
         }
         voiceSettingsButton = findViewById(R.id.voiceSettingsButton)

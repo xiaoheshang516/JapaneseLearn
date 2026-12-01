@@ -2,6 +2,11 @@ package com.heshang.japaneselearn
 
 import android.media.MediaPlayer
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.style.RelativeSizeSpan
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -148,7 +153,18 @@ class QuizActivity : AppCompatActivity() {
         currentWord = entry.word
         currentReading = entry.reading
         correctMeaning = entry.meaning
-        kanaText.text = entry.word
+        if (entry.reading.isNotBlank() && entry.reading != entry.word) {
+            val full = "${entry.word}（${entry.reading}）"
+            val span = SpannableStringBuilder(full)
+            span.setSpan(
+                RelativeSizeSpan(0.45f),
+                entry.word.length, full.length,
+                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            kanaText.text = span
+        } else {
+            kanaText.text = entry.word
+        }
 
         val wrongMeanings = vocabPool.map { it.meaning }
             .filter { it != correctMeaning }
@@ -169,6 +185,12 @@ class QuizActivity : AppCompatActivity() {
 
     private fun updateHearts() {
         heartsText.text = "❤️".repeat(hearts)
+    }
+
+    private fun setButtonsEnabled(enabled: Boolean) {
+        for (button in buttons) {
+            button.isEnabled = enabled
+        }
     }
 
     private fun playFile(file: File) {
@@ -290,57 +312,8 @@ class QuizActivity : AppCompatActivity() {
         return result
     }
 
-    private fun checkAnswer(chosen: String) {
-        val isCorrect = if (mode == "vocab") {
-            chosen == correctMeaning
-        } else {
-            chosen == correctRomaji
-        }
-        if (isCorrect) {
-            score = score + 1
-            if (mode == "vocab") {
-                speak(currentReading, currentWord, currentWord)
-                if (level == -2) {
-                    val wrong = loadWrongVocab()
-                    wrong.remove(currentWord)
-                    saveWrongVocab(wrong)
-                }
-            } else {
-                speak(currentKana, correctRomaji, correctRomaji)
-                if (level == -1) {
-                    val wrong = loadWrong()
-                    wrong.remove(currentKana)
-                    saveWrong(wrong)
-                }
-            }
-            Toast.makeText(this, "答对了！", Toast.LENGTH_SHORT).show()
-        } else {
-            if (mode == "vocab") {
-                val wrong = loadWrongVocab()
-                wrong.add(currentWord)
-                saveWrongVocab(wrong)
-            } else {
-                val wrong = loadWrong()
-                wrong.add(currentKana)
-                saveWrong(wrong)
-            }
-            hearts = hearts - 1
-            updateHearts()
-            if (hearts <= 0) {
-                Toast.makeText(this, "红心用完了！本节重来", Toast.LENGTH_LONG).show()
-                score = 0
-                questionNumber = 1
-                hearts = 5
-                updateHearts()
-                scoreText.text = "答对 $score 题"
-                progressText.text = "第 $questionNumber / $lessonSize 题"
-                nextQuestion()
-                return
-            }
-            val answerText = if (mode == "vocab") correctMeaning else correctRomaji
-            Toast.makeText(this, "错了，正确答案是 $answerText，还剩 $hearts 颗红心", Toast.LENGTH_SHORT).show()
-        }
-
+    // 跳到下一题（或结算本节）：答对时延迟调用，给朗读留时间
+    private fun advanceQuestion() {
         if (questionNumber >= lessonSize) {
             totalXp = totalXp + score
             val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
@@ -369,5 +342,66 @@ class QuizActivity : AppCompatActivity() {
         scoreText.text = "答对 $score 题"
         progressText.text = "第 $questionNumber / $lessonSize 题"
         nextQuestion()
+    }
+
+    private fun checkAnswer(chosen: String) {
+        val isCorrect = if (mode == "vocab") {
+            chosen == correctMeaning
+        } else {
+            chosen == correctRomaji
+        }
+        if (isCorrect) {
+            score = score + 1
+            if (mode == "vocab") {
+                speak(currentReading, currentWord, currentWord)
+                if (level == -2) {
+                    val wrong = loadWrongVocab()
+                    wrong.remove(currentWord)
+                    saveWrongVocab(wrong)
+                }
+            } else {
+                speak(currentKana, correctRomaji, correctRomaji)
+                if (level == -1) {
+                    val wrong = loadWrong()
+                    wrong.remove(currentKana)
+                    saveWrong(wrong)
+                }
+            }
+            Toast.makeText(this, "答对了！", Toast.LENGTH_SHORT).show()
+            scoreText.text = "答对 $score 题"
+            // 停留 3 秒：字留在屏幕上等朗读完，再跳下一题；期间按钮锁住防误点
+            setButtonsEnabled(false)
+            Handler(Looper.getMainLooper()).postDelayed({
+                setButtonsEnabled(true)
+                advanceQuestion()
+            }, 3000)
+            return
+        } else {
+            if (mode == "vocab") {
+                val wrong = loadWrongVocab()
+                wrong.add(currentWord)
+                saveWrongVocab(wrong)
+            } else {
+                val wrong = loadWrong()
+                wrong.add(currentKana)
+                saveWrong(wrong)
+            }
+            hearts = hearts - 1
+            updateHearts()
+            if (hearts <= 0) {
+                Toast.makeText(this, "红心用完了！本节重来", Toast.LENGTH_LONG).show()
+                score = 0
+                questionNumber = 1
+                hearts = 5
+                updateHearts()
+                scoreText.text = "答对 $score 题"
+                progressText.text = "第 $questionNumber / $lessonSize 题"
+                nextQuestion()
+                return
+            }
+            val answerText = if (mode == "vocab") correctMeaning else correctRomaji
+            Toast.makeText(this, "错了，正确答案是 $answerText，还剩 $hearts 颗红心", Toast.LENGTH_SHORT).show()
+        }
+        advanceQuestion()
     }
 }
