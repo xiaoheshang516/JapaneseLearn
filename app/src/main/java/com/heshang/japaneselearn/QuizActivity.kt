@@ -1,10 +1,12 @@
 package com.heshang.japaneselearn
 
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import java.io.File
 
 class QuizActivity : AppCompatActivity() {
 
@@ -44,6 +46,7 @@ class QuizActivity : AppCompatActivity() {
     private var questionNumber = 1
     private val lessonSize = 10
     private var totalXp = 0
+    private var player: MediaPlayer? = null
 
     private lateinit var kanaText: TextView
     private lateinit var scoreText: TextView
@@ -113,6 +116,27 @@ class QuizActivity : AppCompatActivity() {
         heartsText.text = "❤️".repeat(hearts)
     }
 
+    private fun playVoice() {
+        val file = File(File(filesDir, "voice"), correctRomaji + ".m4a")
+        if (!file.exists()) return
+        try {
+            player?.release()
+            player = MediaPlayer().apply {
+                setDataSource(file.absolutePath)
+                prepare()
+                start()
+            }
+        } catch (e: Exception) {
+            // 播放失败就跳过，不影响答题
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        player?.release()
+        player = null
+    }
+
     private fun loadWrong(): MutableSet<String> {
         val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
         val saved = prefs.getString("wrong_kana", "") ?: ""
@@ -127,6 +151,7 @@ class QuizActivity : AppCompatActivity() {
     private fun checkAnswer(chosen: String) {
         if (chosen == correctRomaji) {
             score = score + 1
+            playVoice()
             if (level == -1) {
                 val wrong = loadWrong()
                 wrong.remove(currentKana)

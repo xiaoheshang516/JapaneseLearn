@@ -17,6 +17,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var xpText: TextView
     private lateinit var levelContainer: LinearLayout
     private lateinit var reviewButton: Button
+    private lateinit var recordButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,6 +26,11 @@ class MainActivity : AppCompatActivity() {
         xpText = findViewById(R.id.xpText)
         levelContainer = findViewById(R.id.levelContainer)
         reviewButton = findViewById(R.id.reviewButton)
+        recordButton = findViewById(R.id.recordButton)
+        recordButton.setOnClickListener {
+            val intent = Intent(this, RecordActivity::class.java)
+            startActivity(intent)
+        }
     }
 
     override fun onResume() {
