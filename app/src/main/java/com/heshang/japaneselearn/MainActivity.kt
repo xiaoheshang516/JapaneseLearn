@@ -3,8 +3,11 @@ package com.heshang.japaneselearn
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
@@ -18,6 +21,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var levelContainer: LinearLayout
     private lateinit var reviewButton: Button
     private lateinit var recordButton: Button
+    private lateinit var vocabButton: Button
+    private lateinit var voiceSettingsButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,6 +36,33 @@ class MainActivity : AppCompatActivity() {
             val intent = Intent(this, RecordActivity::class.java)
             startActivity(intent)
         }
+        vocabButton = findViewById(R.id.vocabButton)
+        vocabButton.setOnClickListener {
+            val intent = Intent(this, VocabActivity::class.java)
+            startActivity(intent)
+        }
+        voiceSettingsButton = findViewById(R.id.voiceSettingsButton)
+        voiceSettingsButton.setOnClickListener {
+            showVoiceSettings()
+        }
+    }
+
+    private fun showVoiceSettings() {
+        val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
+        val input = EditText(this)
+        input.setText(prefs.getString("minimax_api_key", ""))
+        input.hint = "粘贴你的 MiniMax API 密钥"
+        AlertDialog.Builder(this)
+            .setTitle("克隆语音设置")
+            .setView(input)
+            .setPositiveButton("保存") { _, _ ->
+                prefs.edit()
+                    .putString("minimax_api_key", input.text.toString().trim())
+                    .apply()
+                Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     override fun onResume() {

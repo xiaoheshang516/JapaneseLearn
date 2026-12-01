@@ -6,7 +6,10 @@ import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 class QuizActivity : AppCompatActivity() {
 
@@ -39,6 +42,14 @@ class QuizActivity : AppCompatActivity() {
     private var level = 0
     private lateinit var quizKana: List<Pair<String, String>>
 
+    private var mode = "kana"
+    private var vocabLesson = 0
+    private var vocabPool: List<VocabEntry> = emptyList()
+    private var allVocab: List<VocabEntry> = emptyList()
+    private var currentWord = ""
+    private var currentReading = ""
+    private var correctMeaning = ""
+
     private var correctRomaji = ""
     private var currentKana = ""
     private var score = 0
@@ -60,14 +71,30 @@ class QuizActivity : AppCompatActivity() {
         setContentView(R.layout.activity_quiz)
 
         level = intent.getIntExtra("level", 0)
-        quizKana = if (level == -1) {
-            val wrong = loadWrong()
-            val list = allKana.filter { it.first in wrong }
-            if (list.isEmpty()) allKana else list
-        } else if (level < levels.size) {
-            levels[level]
+        mode = intent.getStringExtra("mode") ?: "kana"
+        vocabLesson = intent.getIntExtra("lesson", 0)
+
+        if (mode == "vocab") {
+            val all = loadVocabEntries()
+            allVocab = all
+            vocabPool = if (level == -2) {
+                val wrongWords = loadWrongVocab()
+                val list = all.filter { it.word in wrongWords }
+                if (list.isEmpty()) all else list
+            } else {
+                all.filter { it.lesson == vocabLesson }
+            }
+            quizKana = allKana
         } else {
-            allKana
+            quizKana = if (level == -1) {
+                val wrong = loadWrong()
+                val list = allKana.filter { it.first in wrong }
+                if (list.isEmpty()) allKana else list
+            } else if (level < levels.size) {
+                levels[level]
+            } else {
+                allKana
+            }
         }
 
         kanaText = findViewById(R.id.kanaText)
@@ -97,6 +124,10 @@ class QuizActivity : AppCompatActivity() {
     }
 
     private fun nextQuestion() {
+        if (mode == "vocab") {
+            nextVocabQuestion()
+            return
+        }
         val question = quizKana.random()
         currentKana = question.first
         correctRomaji = question.second
@@ -112,13 +143,35 @@ class QuizActivity : AppCompatActivity() {
         }
     }
 
+    private fun nextVocabQuestion() {
+        val entry = vocabPool.random()
+        currentWord = entry.word
+        currentReading = entry.reading
+        correctMeaning = entry.meaning
+        kanaText.text = entry.word
+
+        val wrongMeanings = vocabPool.map { it.meaning }
+            .filter { it != correctMeaning }
+            .distinct()
+            .shuffled()
+            .toMutableList()
+        if (wrongMeanings.size < 3) {
+            val extra = allVocab.map { it.meaning }
+                .filter { it != correctMeaning && it !in wrongMeanings }
+                .shuffled()
+            wrongMeanings.addAll(extra)
+        }
+        val options = (wrongMeanings.take(3) + correctMeaning).shuffled()
+        for (i in buttons.indices) {
+            buttons[i].text = options[i]
+        }
+    }
+
     private fun updateHearts() {
         heartsText.text = "❤️".repeat(hearts)
     }
 
-    private fun playVoice() {
-        val file = File(File(filesDir, "voice"), correctRomaji + ".m4a")
-        if (!file.exists()) return
+    private fun playFile(file: File) {
         try {
             player?.release()
             player = MediaPlayer().apply {
@@ -129,6 +182,64 @@ class QuizActivity : AppCompatActivity() {
         } catch (e: Exception) {
             // 播放失败就跳过，不影响答题
         }
+    }
+
+    private fun playVoice(fileKey: String) {
+        val file = File(File(filesDir, "voice"), fileKey + ".m4a")
+        if (!file.exists()) return
+        playFile(file)
+    }
+
+    // 发声顺序：本人录音 → 本地缓存 → 联网用克隆音色合成（存缓存，下次免费）
+    private fun speak(text: String, recordKey: String, cacheKey: String) {
+        val recFile = File(File(filesDir, "voice"), recordKey + ".m4a")
+        if (recFile.exists()) {
+            playFile(recFile)
+            return
+        }
+        val cacheDir = File(File(filesDir, "voice"), "cache")
+        cacheDir.mkdirs()
+        val cacheFile = File(cacheDir, cacheKey + ".mp3")
+        if (cacheFile.exists()) {
+            playFile(cacheFile)
+            return
+        }
+        val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
+        val apiKey = prefs.getString("minimax_api_key", "") ?: ""
+        if (apiKey.isEmpty()) return
+        Thread {
+            try {
+                val body = JSONObject()
+                    .put("model", "speech-02-hd")
+                    .put("text", text)
+                    .put(
+                        "voice_setting",
+                        JSONObject().put("voice_id", "heshangVoice01")
+                    )
+                    .put(
+                        "audio_setting",
+                        JSONObject().put("format", "mp3")
+                    )
+                val conn = URL("https://api.minimaxi.com/v1/t2a_v2")
+                    .openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.setRequestProperty("Authorization", "Bearer $apiKey")
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.connectTimeout = 15000
+                conn.readTimeout = 15000
+                conn.doOutput = true
+                conn.outputStream.write(body.toString().toByteArray(Charsets.UTF_8))
+                val resp = conn.inputStream.bufferedReader().readText()
+                val hex = JSONObject(resp).getJSONObject("data").getString("audio")
+                val bytes = ByteArray(hex.length / 2) { i ->
+                    hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+                }
+                cacheFile.writeBytes(bytes)
+                runOnUiThread { playFile(cacheFile) }
+            } catch (e: Exception) {
+                // 合成失败就跳过，不影响答题
+            }
+        }.start()
     }
 
     override fun onStop() {
@@ -148,20 +259,71 @@ class QuizActivity : AppCompatActivity() {
         prefs.edit().putString("wrong_kana", wrong.joinToString(",")).apply()
     }
 
+    private fun loadWrongVocab(): MutableSet<String> {
+        val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
+        val saved = prefs.getString("wrong_vocab", "") ?: ""
+        return if (saved.isEmpty()) mutableSetOf() else saved.split(",").toMutableSet()
+    }
+
+    private fun saveWrongVocab(wrong: MutableSet<String>) {
+        val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
+        prefs.edit().putString("wrong_vocab", wrong.joinToString(",")).apply()
+    }
+
+    private fun loadVocabEntries(): List<VocabEntry> {
+        val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
+        val saved = prefs.getString("custom_vocab", "") ?: ""
+        val result = mutableListOf<VocabEntry>()
+        if (saved.isNotEmpty()) {
+            for (line in saved.split("\n")) {
+                val parts = line.split("|")
+                if (parts.size == 4) {
+                    result.add(
+                        VocabEntry(
+                            parts[0].toIntOrNull() ?: 0,
+                            parts[1], parts[2], parts[3]
+                        )
+                    )
+                }
+            }
+        }
+        return result
+    }
+
     private fun checkAnswer(chosen: String) {
-        if (chosen == correctRomaji) {
+        val isCorrect = if (mode == "vocab") {
+            chosen == correctMeaning
+        } else {
+            chosen == correctRomaji
+        }
+        if (isCorrect) {
             score = score + 1
-            playVoice()
-            if (level == -1) {
-                val wrong = loadWrong()
-                wrong.remove(currentKana)
-                saveWrong(wrong)
+            if (mode == "vocab") {
+                speak(currentReading, currentWord, currentWord)
+                if (level == -2) {
+                    val wrong = loadWrongVocab()
+                    wrong.remove(currentWord)
+                    saveWrongVocab(wrong)
+                }
+            } else {
+                speak(currentKana, correctRomaji, correctRomaji)
+                if (level == -1) {
+                    val wrong = loadWrong()
+                    wrong.remove(currentKana)
+                    saveWrong(wrong)
+                }
             }
             Toast.makeText(this, "答对了！", Toast.LENGTH_SHORT).show()
         } else {
-            val wrong = loadWrong()
-            wrong.add(currentKana)
-            saveWrong(wrong)
+            if (mode == "vocab") {
+                val wrong = loadWrongVocab()
+                wrong.add(currentWord)
+                saveWrongVocab(wrong)
+            } else {
+                val wrong = loadWrong()
+                wrong.add(currentKana)
+                saveWrong(wrong)
+            }
             hearts = hearts - 1
             updateHearts()
             if (hearts <= 0) {
@@ -175,7 +337,8 @@ class QuizActivity : AppCompatActivity() {
                 nextQuestion()
                 return
             }
-            Toast.makeText(this, "错了，正确答案是 $correctRomaji，还剩 $hearts 颗红心", Toast.LENGTH_SHORT).show()
+            val answerText = if (mode == "vocab") correctMeaning else correctRomaji
+            Toast.makeText(this, "错了，正确答案是 $answerText，还剩 $hearts 颗红心", Toast.LENGTH_SHORT).show()
         }
 
         if (questionNumber >= lessonSize) {
@@ -185,7 +348,7 @@ class QuizActivity : AppCompatActivity() {
             editor.putInt("total_xp", totalXp)
             val unlocked = prefs.getInt("unlocked_level", 0)
             var unlockMessage = ""
-            if (level == unlocked && level < 10) {
+            if (mode == "kana" && level == unlocked && level < 10) {
                 editor.putInt("unlocked_level", unlocked + 1)
                 unlockMessage = "，下一关解锁了！"
             }
