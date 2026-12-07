@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.RelativeSizeSpan
+import android.util.TypedValue
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -227,6 +228,13 @@ class QuizActivity : AppCompatActivity() {
         navSeq = navSeq + 1
         val item = items[currentIndex]
         kanaText.text = item.displayText
+        // 题面字号按内容长短自动调整：假名单字最大，长单词缩小，免得撑爆屏幕
+        val sizeSp = if (mode == "vocab") {
+            if (item.word.length <= 3) 56f else 40f
+        } else {
+            96f
+        }
+        kanaText.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
         for (i in buttons.indices) {
             buttons[i].text = item.options[i]
         }
