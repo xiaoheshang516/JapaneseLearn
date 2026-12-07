@@ -2,8 +2,6 @@ package com.heshang.japaneselearn
 
 import android.media.MediaPlayer
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.RelativeSizeSpan
@@ -44,6 +42,19 @@ class QuizActivity : AppCompatActivity() {
         listOf("わ" to "wa", "を" to "wo", "ん" to "n")
     )
 
+    // 一道题的全部状态：题面、选项、正确答案、答没答过
+    private data class QuizItem(
+        val displayText: CharSequence,
+        val options: List<String>,
+        val correctAnswer: String,
+        val kana: String = "",
+        val romaji: String = "",
+        val word: String = "",
+        val reading: String = "",
+        var answered: Boolean = false,
+        var wasCorrect: Boolean = false
+    )
+
     private var level = 0
     private lateinit var quizKana: List<Pair<String, String>>
 
@@ -51,18 +62,15 @@ class QuizActivity : AppCompatActivity() {
     private var vocabLesson = 0
     private var vocabPool: List<VocabEntry> = emptyList()
     private var allVocab: List<VocabEntry> = emptyList()
-    private var currentWord = ""
-    private var currentReading = ""
-    private var correctMeaning = ""
 
-    private var correctRomaji = ""
-    private var currentKana = ""
+    private val items = mutableListOf<QuizItem>()
+    private var currentIndex = 0
     private var score = 0
     private var hearts = 5
-    private var questionNumber = 1
     private val lessonSize = 10
     private var totalXp = 0
     private var player: MediaPlayer? = null
+    private var navSeq = 0
 
     private lateinit var kanaText: TextView
     private lateinit var scoreText: TextView
@@ -70,6 +78,8 @@ class QuizActivity : AppCompatActivity() {
     private lateinit var xpText: TextView
     private lateinit var heartsText: TextView
     private lateinit var buttons: List<Button>
+    private lateinit var prevButton: Button
+    private lateinit var nextButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,6 +124,8 @@ class QuizActivity : AppCompatActivity() {
             findViewById(R.id.opt3),
             findViewById(R.id.opt4)
         )
+        prevButton = findViewById(R.id.prevButton)
+        nextButton = findViewById(R.id.nextButton)
 
         val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
         totalXp = prefs.getInt("total_xp", 0)
@@ -124,36 +136,61 @@ class QuizActivity : AppCompatActivity() {
                 checkAnswer(button.text.toString())
             }
         }
+        prevButton.setOnClickListener {
+            if (currentIndex > 0) {
+                currentIndex = currentIndex - 1
+                showItem()
+            }
+        }
+        nextButton.setOnClickListener {
+            if (currentIndex < lessonSize - 1) {
+                currentIndex = currentIndex + 1
+                showItem()
+            } else {
+                // 最后一题上点「完成本节」：全答完才结算
+                val unanswered = items.count { !it.answered }
+                if (unanswered > 0) {
+                    Toast.makeText(this, "还有 $unanswered 题没答，带你去第一道没答的题", Toast.LENGTH_SHORT).show()
+                    currentIndex = items.indexOfFirst { !it.answered }
+                    showItem()
+                } else {
+                    finishLesson()
+                }
+            }
+        }
 
-        nextQuestion()
+        buildLesson()
     }
 
-    private fun nextQuestion() {
-        if (mode == "vocab") {
-            nextVocabQuestion()
-            return
+    // 一次性把本节 10 道题都生成好，翻题时直接取，不再临时随机
+    private fun buildLesson() {
+        items.clear()
+        for (i in 1..lessonSize) {
+            items.add(if (mode == "vocab") makeVocabItem() else makeKanaItem())
         }
-        val question = quizKana.random()
-        currentKana = question.first
-        correctRomaji = question.second
-        kanaText.text = question.first
+        currentIndex = 0
+        showItem()
+    }
 
+    private fun makeKanaItem(): QuizItem {
+        val question = quizKana.random()
         val wrong = allKana.map { it.second }
-            .filter { it != correctRomaji }
+            .filter { it != question.second }
             .shuffled()
             .take(3)
-        val options = (wrong + correctRomaji).shuffled()
-        for (i in buttons.indices) {
-            buttons[i].text = options[i]
-        }
+        val options = (wrong + question.second).shuffled()
+        return QuizItem(
+            displayText = question.first,
+            options = options,
+            correctAnswer = question.second,
+            kana = question.first,
+            romaji = question.second
+        )
     }
 
-    private fun nextVocabQuestion() {
+    private fun makeVocabItem(): QuizItem {
         val entry = vocabPool.random()
-        currentWord = entry.word
-        currentReading = entry.reading
-        correctMeaning = entry.meaning
-        if (entry.reading.isNotBlank() && entry.reading != entry.word) {
+        val display: CharSequence = if (entry.reading.isNotBlank() && entry.reading != entry.word) {
             val full = "${entry.word}（${entry.reading}）"
             val span = SpannableStringBuilder(full)
             span.setSpan(
@@ -161,26 +198,44 @@ class QuizActivity : AppCompatActivity() {
                 entry.word.length, full.length,
                 Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
             )
-            kanaText.text = span
+            span
         } else {
-            kanaText.text = entry.word
+            entry.word
         }
-
         val wrongMeanings = vocabPool.map { it.meaning }
-            .filter { it != correctMeaning }
+            .filter { it != entry.meaning }
             .distinct()
             .shuffled()
             .toMutableList()
         if (wrongMeanings.size < 3) {
             val extra = allVocab.map { it.meaning }
-                .filter { it != correctMeaning && it !in wrongMeanings }
+                .filter { it != entry.meaning && it !in wrongMeanings }
                 .shuffled()
             wrongMeanings.addAll(extra)
         }
-        val options = (wrongMeanings.take(3) + correctMeaning).shuffled()
+        val options = (wrongMeanings.take(3) + entry.meaning).shuffled()
+        return QuizItem(
+            displayText = display,
+            options = options,
+            correctAnswer = entry.meaning,
+            word = entry.word,
+            reading = entry.reading
+        )
+    }
+
+    private fun showItem() {
+        navSeq = navSeq + 1
+        val item = items[currentIndex]
+        kanaText.text = item.displayText
         for (i in buttons.indices) {
-            buttons[i].text = options[i]
+            buttons[i].text = item.options[i]
         }
+        // 答过的题选项锁住：能回看，不能改答案、不能重复计分
+        setButtonsEnabled(!item.answered)
+        progressText.text = "第 ${currentIndex + 1} / $lessonSize 题"
+        scoreText.text = "答对 $score 题"
+        prevButton.isEnabled = currentIndex > 0
+        nextButton.text = if (currentIndex == lessonSize - 1) "完成本节 ✓" else "下一个 →"
     }
 
     private fun updateHearts() {
@@ -206,12 +261,6 @@ class QuizActivity : AppCompatActivity() {
         }
     }
 
-    private fun playVoice(fileKey: String) {
-        val file = File(File(filesDir, "voice"), fileKey + ".m4a")
-        if (!file.exists()) return
-        playFile(file)
-    }
-
     // 发声顺序：本人录音 → 本地缓存 → 联网用克隆音色合成（存缓存，下次免费）
     private fun speak(text: String, recordKey: String, cacheKey: String) {
         val recFile = File(File(filesDir, "voice"), recordKey + ".m4a")
@@ -229,6 +278,7 @@ class QuizActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
         val apiKey = prefs.getString("minimax_api_key", "") ?: ""
         if (apiKey.isEmpty()) return
+        val seqAtStart = navSeq
         Thread {
             try {
                 val body = JSONObject()
@@ -257,7 +307,10 @@ class QuizActivity : AppCompatActivity() {
                     hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
                 }
                 cacheFile.writeBytes(bytes)
-                runOnUiThread { playFile(cacheFile) }
+                // 已经翻到别的题了就不出声，免得读错题；缓存已存好，下次秒播
+                if (seqAtStart == navSeq) {
+                    runOnUiThread { playFile(cacheFile) }
+                }
             } catch (e: Exception) {
                 // 合成失败就跳过，不影响答题
             }
@@ -312,78 +365,63 @@ class QuizActivity : AppCompatActivity() {
         return result
     }
 
-    // 跳到下一题（或结算本节）：答对时延迟调用，给朗读留时间
-    private fun advanceQuestion() {
-        if (questionNumber >= lessonSize) {
-            totalXp = totalXp + score
-            val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
-            val editor = prefs.edit()
-            editor.putInt("total_xp", totalXp)
-            val unlocked = prefs.getInt("unlocked_level", 0)
-            var unlockMessage = ""
-            if (mode == "kana" && level == unlocked && level < 10) {
-                editor.putInt("unlocked_level", unlocked + 1)
-                unlockMessage = "，下一关解锁了！"
-            }
-            editor.apply()
-            xpText.text = "总经验 $totalXp"
-            Toast.makeText(
-                this,
-                "本节完成！答对 $score / $lessonSize 题，总经验 $totalXp$unlockMessage",
-                Toast.LENGTH_LONG
-            ).show()
-            score = 0
-            questionNumber = 1
-            hearts = 5
-            updateHearts()
-        } else {
-            questionNumber = questionNumber + 1
+    // 结算本节：加经验、解锁下一关，然后开新的一节
+    private fun finishLesson() {
+        totalXp = totalXp + score
+        val prefs = getSharedPreferences("japanese_learn", MODE_PRIVATE)
+        val editor = prefs.edit()
+        editor.putInt("total_xp", totalXp)
+        val unlocked = prefs.getInt("unlocked_level", 0)
+        var unlockMessage = ""
+        if (mode == "kana" && level == unlocked && level < 10) {
+            editor.putInt("unlocked_level", unlocked + 1)
+            unlockMessage = "，下一关解锁了！"
         }
-        scoreText.text = "答对 $score 题"
-        progressText.text = "第 $questionNumber / $lessonSize 题"
-        nextQuestion()
+        editor.apply()
+        xpText.text = "总经验 $totalXp"
+        Toast.makeText(
+            this,
+            "本节完成！答对 $score / $lessonSize 题，总经验 $totalXp$unlockMessage",
+            Toast.LENGTH_LONG
+        ).show()
+        score = 0
+        hearts = 5
+        updateHearts()
+        buildLesson()
     }
 
     private fun checkAnswer(chosen: String) {
-        val isCorrect = if (mode == "vocab") {
-            chosen == correctMeaning
-        } else {
-            chosen == correctRomaji
-        }
+        val item = items[currentIndex]
+        if (item.answered) return
+        val isCorrect = chosen == item.correctAnswer
+        item.answered = true
+        item.wasCorrect = isCorrect
         if (isCorrect) {
             score = score + 1
             if (mode == "vocab") {
-                speak(currentReading, currentWord, currentWord)
+                speak(item.reading, item.word, item.word)
                 if (level == -2) {
                     val wrong = loadWrongVocab()
-                    wrong.remove(currentWord)
+                    wrong.remove(item.word)
                     saveWrongVocab(wrong)
                 }
             } else {
-                speak(currentKana, correctRomaji, correctRomaji)
+                speak(item.kana, item.romaji, item.romaji)
                 if (level == -1) {
                     val wrong = loadWrong()
-                    wrong.remove(currentKana)
+                    wrong.remove(item.kana)
                     saveWrong(wrong)
                 }
             }
-            Toast.makeText(this, "答对了！", Toast.LENGTH_SHORT).show()
-            scoreText.text = "答对 $score 题"
-            // 停留 3 秒：字留在屏幕上等朗读完，再跳下一题；期间按钮锁住防误点
-            setButtonsEnabled(false)
-            Handler(Looper.getMainLooper()).postDelayed({
-                setButtonsEnabled(true)
-                advanceQuestion()
-            }, 3000)
-            return
+            Toast.makeText(this, "答对了！点「下一个」继续", Toast.LENGTH_SHORT).show()
         } else {
             if (mode == "vocab") {
                 val wrong = loadWrongVocab()
-                wrong.add(currentWord)
+                wrong.add(item.word)
                 saveWrongVocab(wrong)
             } else {
                 val wrong = loadWrong()
-                wrong.add(currentKana)
+                wrong.add(item.kana)
                 saveWrong(wrong)
             }
             hearts = hearts - 1
@@ -391,17 +429,15 @@ class QuizActivity : AppCompatActivity() {
             if (hearts <= 0) {
                 Toast.makeText(this, "红心用完了！本节重来", Toast.LENGTH_LONG).show()
                 score = 0
-                questionNumber = 1
                 hearts = 5
                 updateHearts()
-                scoreText.text = "答对 $score 题"
-                progressText.text = "第 $questionNumber / $lessonSize 题"
-                nextQuestion()
+                buildLesson()
                 return
             }
-            val answerText = if (mode == "vocab") correctMeaning else correctRomaji
-            Toast.makeText(this, "错了，正确答案是 $answerText，还剩 $hearts 颗红心", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "错了，正确答案是 ${item.correctAnswer}，还剩 $hearts 颗红心", Toast.LENGTH_SHORT).show()
         }
-        advanceQuestion()
+        // 不再自动跳题：锁住本题选项，等用户自己点「下一个」
+        setButtonsEnabled(false)
+        scoreText.text = "答对 $score 题"
     }
 }
